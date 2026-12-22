@@ -17,6 +17,8 @@ env:
   X86_64_ASSET_NAME: telemt-x86_64-linux-musl.tar.gz
   X86_64_ASSET_SHA256_NAME: telemt-x86_64-linux-musl.tar.gz.sha256
   X86_64_OUT_BIN: telemt-x86_64-musl
+  MIPSEL_TARGET: mipsel-unknown-linux-musl
+  MIPSEL_OUT_BIN: telemt-mipsel-musl
 
 jobs:
   sources:
@@ -108,6 +110,80 @@ jobs:
           chmod 0755 "$AARCH64_OUT_BIN"
           file "$AARCH64_OUT_BIN"
 
+      - name: Install nightly + rust-src (tier-3 mipsel needs build-std)
+        run: rustup toolchain install nightly --profile minimal --component rust-src
+
+      - name: Patch telemt for 32-bit MIPS (portable-atomic + 32-bit fixes)
+        run: |
+          set -euxo pipefail
+          cd upstream_src
+          cargo add portable-atomic@1
+          python3 - <<'PY'
+          import re, pathlib
+
+          def fix(m):
+              items = [i.strip() for i in m.group(1).split(",") if i.strip()]
+              keep = [i for i in items if i not in ("AtomicU64", "AtomicI64")]
+              out = []
+              if len(keep) == 1 and keep[0] != "self":
+                  out.append("use std::sync::atomic::" + keep[0] + ";")
+              elif keep:
+                  out.append("use std::sync::atomic::{" + ", ".join(keep) + "};")
+              if "AtomicU64" in items:
+                  out.append("use portable_atomic::AtomicU64;")
+              if "AtomicI64" in items:
+                  out.append("use portable_atomic::AtomicI64;")
+              return "\n".join(out)
+
+          for p in pathlib.Path("src").rglob("*.rs"):
+              orig = p.read_text()
+              s = orig
+              # одиночные импорты и полные пути
+              s = s.replace("std::sync::atomic::AtomicU64", "portable_atomic::AtomicU64")
+              s = s.replace("std::sync::atomic::AtomicI64", "portable_atomic::AtomicI64")
+              # скобочные импорты (заодно убираем {} вокруг одного элемента)
+              s = re.sub(r"use std::sync::atomic::\{([^}]*)\};", fix, s)
+              # пишем при ЛЮБОМ изменении (фикс бага с manager.rs)
+              if s != orig:
+                  p.write_text(s)
+
+          # Переполнение usize на 32-битных: 4 GiB не влезает в u32.
+          # usize::MAX = макс. представимое значение (~4 GiB-1 на MIPS32),
+          # сохраняет исходный смысл потолка и не отсекает дефолтный envelope.
+          vw = pathlib.Path("src/config/load/validate_web.rs")
+          if vw.exists():
+              s = vw.read_text()
+              s = s.replace("4 * 1024 * 1024 * 1024", "usize::MAX")
+              vw.write_text(s)
+
+          # Страховка: если какой-то импорт AtomicU64/I64 из std остался,
+          # падаем сразу с понятным сообщением, а не на долгой компиляции.
+          bad = []
+          for p in pathlib.Path("src").rglob("*.rs"):
+              for line in p.read_text().splitlines():
+                  if "std::sync::atomic" in line and ("AtomicU64" in line or "AtomicI64" in line):
+                      bad.append(f"{p}: {line.strip()}")
+          if bad:
+              raise SystemExit("Unpatched 64-bit atomics:\n" + "\n".join(bad))
+          PY
+          
+      - name: Build mipsel Telemt (tier-3, build-std, no UPX)
+        run: |
+          set -euxo pipefail
+          cd upstream_src
+          export CARGO_PROFILE_RELEASE_OPT_LEVEL=z
+          export CARGO_PROFILE_RELEASE_LTO=true
+          export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+          export CARGO_PROFILE_RELEASE_PANIC=abort
+          export CARGO_PROFILE_RELEASE_STRIP=true
+          cross +nightly build --release --locked --target "$MIPSEL_TARGET" \
+            -Z build-std=std,panic_abort
+          cd ..
+          cp "upstream_src/target/${MIPSEL_TARGET}/release/telemt" "$MIPSEL_OUT_BIN"
+          printf '\nMTProxy v%s\n' "$BASE_VERSION" >> "$MIPSEL_OUT_BIN"
+          chmod 0755 "$MIPSEL_OUT_BIN"
+          file "$MIPSEL_OUT_BIN"
+
       - name: Verify upstream x86_64 release and add version trailer
         env:
           GH_TOKEN: ${{ github.token }}
@@ -129,6 +205,7 @@ jobs:
       - name: Stage packages
         run: |
           AARCH64_BIN="$PWD/$AARCH64_OUT_BIN" X86_64_BIN="$PWD/$X86_64_OUT_BIN" \
+            MIPSEL_BIN="$PWD/$MIPSEL_OUT_BIN" \
             UPSTREAM_LICENSE="$PWD/upstream_src/LICENSE" ./tools/stage.sh
 
       - run: owfeed plan

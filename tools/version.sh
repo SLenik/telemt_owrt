@@ -24,7 +24,7 @@ VERSION="${VERSION#v}"
 case "$VERSION" in
     [0-9]*.[0-9]*.[0-9]*-r[0-9]*) BASE="${VERSION%-r*}"; REV="${VERSION##*-r}" ;;
     [0-9]*.[0-9]*.[0-9]*-[0-9]*)  BASE="${VERSION%-*}";  REV="${VERSION##*-}" ;;
-    [0-9]*.[0-9]*.[0-9]*)         BASE="$VERSION";       REV=1 ;;
+    [0-9]*.[0-9]*.[0-9]*)         BASE="$VERSION";       REV=2 ;;
     *) echo "unsupported version/tag: $VERSION" >&2; exit 1 ;;
 esac
 echo "$BASE" | grep -qxE '[0-9]+\.[0-9]+\.[0-9]+' || { echo "bad base version: $BASE" >&2; exit 1; }

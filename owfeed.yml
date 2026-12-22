@@ -16,10 +16,10 @@ releases:
   - line: "25.12"
     default: true
     format: apk
-    arches: [aarch64_generic, aarch64_cortex-a53, x86_64]
+    arches: [aarch64_generic, aarch64_cortex-a53, x86_64, mipsel_24kc]
   - line: "24.10"
     format: ipk
-    arches: [aarch64_generic, aarch64_cortex-a53, x86_64]
+    arches: [aarch64_generic, aarch64_cortex-a53, x86_64, mipsel_24kc]
 
 # This repository publishes signed GitHub release assets, not its own feed.
 # A community feed can ingest the signed manifest and author-signed packages.
@@ -29,7 +29,7 @@ publish:
 packages:
   - name: telemt
     build: mkpkg
-    arch: [aarch64_generic, aarch64_cortex-a53, x86_64]
+    arch: [aarch64_generic, aarch64_cortex-a53, x86_64, mipsel_24kc]
     version-from: file:./dist/VERSION
     files: ./dist/stage/{arch}
 

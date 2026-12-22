@@ -1,9 +1,9 @@
 #!/bin/sh
 # Stage the telemt core package as per-architecture router filesystems for owfeed/mkpkg.
 #
-#   AARCH64_BIN=... X86_64_BIN=... tools/stage.sh [VERSION]
+#   AARCH64_BIN=... X86_64_BIN=... MIPSEL_BIN=... tools/stage.sh [VERSION]
 #
-# Both binaries must already carry the "MTProxy vX.Y.Z" trailer the init script
+# All binaries must already carry the "MTProxy vX.Y.Z" trailer the init script
 # uses to detect the version. Output: dist/stage/<arch>/, dist/scripts/, dist/VERSION.
 set -eu
 
@@ -14,12 +14,13 @@ eval "$("$ROOT/tools/version.sh" "$@")"
 
 : "${AARCH64_BIN:?AARCH64_BIN is required}"
 : "${X86_64_BIN:?X86_64_BIN is required}"
+: "${MIPSEL_BIN:?MIPSEL_BIN is required}"
 # The TELEMT License requires the license text and notices to travel with every
 # redistributed binary, so the upstream LICENSE is a required input.
 : "${UPSTREAM_LICENSE:?UPSTREAM_LICENSE (upstream LICENSE file) is required}"
 [ -s "$UPSTREAM_LICENSE" ] || { echo "upstream license missing or empty: $UPSTREAM_LICENSE" >&2; exit 1; }
 grep -qi 'TELEMT LICENSE' "$UPSTREAM_LICENSE" || { echo "unexpected upstream license: $UPSTREAM_LICENSE" >&2; exit 1; }
-for b in "$AARCH64_BIN" "$X86_64_BIN"; do
+for b in "$AARCH64_BIN" "$X86_64_BIN" "$MIPSEL_BIN"; do
     [ -s "$b" ] || { echo "binary missing or empty: $b" >&2; exit 1; }
     tail -c 512 "$b" | grep -a -q "MTProxy v${BASE_VERSION}" || {
         echo "binary lacks the MTProxy v${BASE_VERSION} trailer: $b" >&2; exit 1
@@ -33,11 +34,15 @@ rm -rf "$OUT/stage" "$OUT/scripts"
 mkdir -p "$OUT/stage" "$OUT/scripts"
 printf '%s\n' "$PKG_VERSION" > "$OUT/VERSION"
 
-for arch in aarch64_generic aarch64_cortex-a53 x86_64; do
+for arch in aarch64_generic aarch64_cortex-a53 x86_64 mipsel_24kc; do
     root="$OUT/stage/$arch"
     mkdir -p "$root/usr/bin" "$root/usr/libexec" "$root/etc/init.d" "$root/etc/config" "$root/etc/hotplug.d/acme"
 
-    if [ "$arch" = x86_64 ]; then bin="$X86_64_BIN"; else bin="$AARCH64_BIN"; fi
+    case "$arch" in
+        x86_64)      bin="$X86_64_BIN" ;;
+        mipsel_24kc) bin="$MIPSEL_BIN" ;;
+        *)           bin="$AARCH64_BIN" ;;
+    esac
     install -m 0755 "$bin" "$root/usr/bin/telemt"
 
     norm "$ROOT/files/telemt.init"                 > "$root/etc/init.d/telemt"

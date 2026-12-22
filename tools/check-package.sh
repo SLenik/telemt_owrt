@@ -46,6 +46,6 @@ for ipk in dist/*/telemt_*.ipk; do
         [ -f "$d/control/$s" ] || { echo "maintainer script missing in $ipk: $s" >&2; exit 1; }
     done
 done
-[ "$n" -eq 3 ] || { echo "expected 3 architecture IPKs, found $n" >&2; exit 1; }
+[ "$n" -eq 4 ] || { echo "expected 4 architecture IPKs, found $n" >&2; exit 1; }
 
 echo "package checks passed ($n architectures, $PKG_VERSION)"
